@@ -1,0 +1,30 @@
+{
+  "name": "gymcat",
+  "version": "1.0.0",
+  "description": "Gym management SaaS",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:setup": "node scripts/setup.mjs",
+    "build:demo": "node demo/build.mjs",
+    "test": "node --test scripts/*.test.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.3.1",
+    "next": "^16.5.3",
+    "postgres": "^4.3.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^19.0.0-beta.20",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1"
+  },
+  "private": true,
+  "type": "module"
+}
