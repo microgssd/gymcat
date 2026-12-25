@@ -1,0 +1,61 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { photoUrl } from '../lib/client.js';
+import { AUDIENCE, MOMENTS, ago, amountText } from '../lib/core.js';
+import { shrink } from '../lib/image.js';
+import { Confirm, Empty, Icon, Search } from './ui.jsx';
+
+const ini = n => n.split(' ').map(w => w[0]).slice(0, 2).join(''), hue = s => 'av' + [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 5;
+const Face = ({ name }) => <span className={'face ' + hue(name)} aria-hidden="true">{ini(name)}</span>;
+const Heart = ({ p, like }) => <button className={'heart' + (p.liked ? ' on' : '')} aria-pressed={p.liked} aria-label={p.mine ? `${p.likes} likes` : p.liked ? 'Unlike' : 'Like'} disabled={p.mine} onClick={() => like(p)}><Icon n="heart" /><b className="num">{p.likes}</b></button>;
+const up = p => amountText(p.kind, p.amount - p.before);
+export const Photo = ({ src, p }) => <div className="shot"><img src={src} alt={`${p.title}`} loading="lazy" /><div>{p.type === 'best' ? <><span>New personal best</span><b>{p.title} {amountText(p.kind, p.amount)}</b></> : <b>{p.title}</b>}</div></div>;
+
+export function Update({ p, app }) {
+  const [q, setQ] = useState(p), like = async () => { const on = !q.liked; setQ({ ...q, liked: on, likes: q.likes + (on ? 1 : -1) }); try { await app.act('me.like', { id: p.id, on }); app.load(); } catch (e) { setQ(q); app.say(e.message); } };
+  useEffect(() => setQ(p), [p]);
+  return <div className="upd"><button className="u-open" onClick={() => app.go('feed')}>{p.photo ? <img src={photoUrl(p.id)} alt="" /> : <Face name={p.name} />}<span><b>{p.name}</b> {p.type === 'best' ? <>hit a new best: <b>{p.title} {amountText(p.kind, p.amount)}</b></> : <>shared a moment: <b>{p.title}</b></>}<small>{ago(p.at)}</small></span></button><Heart p={q} like={like} /></div>;
+}
+function Post({ p, app, reload }) {
+  const [q, setQ] = useState(p), { open, close, act, say } = app; useEffect(() => setQ(p), [p]);
+  const like = async () => { const on = !q.liked; setQ({ ...q, liked: on, likes: q.likes + (on ? 1 : -1) }); try { await act('me.like', { id: p.id, on }); } catch (e) { setQ(q); say(e.message); } };
+  const run = async (a, v, ok) => { if (await app.do(a, v, ok)) { close(); reload(); } };
+  const menu = () => open(p.mine ? 'Your post' : p.name, p.mine ? <><Audience value={p.audience} app={app} onPick={a => run('me.share', { id: p.id, audience: a }, 'Changed')} /><button className="btn red wide" onClick={() => run('me.post.remove', { id: p.id }, 'Post deleted')}>Delete post</button></> : <div className="menu-l"><button className="btn wide" onClick={() => run('me.report', { id: p.id }, 'Thank you. The gym will look at it.')}>Report this post</button><button className="btn wide red" onClick={() => open(`Block ${p.name}?`, <Confirm text="You will not see each other on the feed any more. They are not told." yes="Block" onYes={() => run('me.connect', { id: p.who, do: 'block' }, `${p.name} is blocked`)} />)}>Block {p.name}</button></div>);
+  return <article className="post"><header><Face name={p.mine ? app.d.member.name : p.name} /><div><b>{p.name}</b><span>{ago(p.at)}{p.mine && `, ${AUDIENCE[p.audience].toLowerCase()}`}</span></div><button className="btn icon" aria-label="More" onClick={menu}><Icon n="more" /></button></header>
+    {p.photo ? <Photo src={photoUrl(p.id)} p={p} /> : <div className="score"><span>New personal best</span><b className="num">{amountText(p.kind, p.amount)}</b><p>{p.title}</p></div>}
+    <footer><Heart p={q} like={like} /><p>{p.type === 'best' ? <>{p.title}, up {up(p)} from {amountText(p.kind, p.before)}</> : p.mine ? 'You shared a moment' : 'Shared a moment'}</p></footer>{p.mine && !p.photo && <label className="btn wide file"><Icon n="cam" />Add a selfie<input type="file" accept="image/*" capture="user" onChange={async e => { const f = e.target.files[0]; if (!f) return; try { await act('me.share', { id: p.id, audience: p.audience, photo: await shrink(f) }); say('Photo added'); reload(); app.load(); } catch (x) { say(x.message); } }} /></label>}</article>;
+}
+const Audience = ({ value, onPick, app }) => <div className="aud" role="group" aria-label="Who can see this?"><p><b>Who can see this?</b></p>{Object.entries(AUDIENCE).filter(([k]) => k === 'me' || app.x.social_on).map(([k, l]) => <button type="button" key={k} aria-pressed={value === k} onClick={() => onPick(k)}><Icon n={{ friends: 'people', gym: 'gym', me: 'lock' }[k]} />{l}{value === k && <Icon n="check" />}</button>)}</div>;
+const Pick = ({ take, busy }) => <><label className="btn go huge file"><Icon n="cam" />{busy ? 'Getting your photo' : 'Take a selfie'}<input id="selfie" type="file" accept="image/*" capture="user" disabled={busy} onChange={take} /></label><label className="btn wide file">Choose from my photos<input id="gallery" type="file" accept="image/*" disabled={busy} onChange={take} /></label></>;
+
+// Shown right after a workout that beat an old record.
+export function Best({ app, bests, done }) {
+  const b = bests[0], [src, setSrc] = useState(''), [aud, setAud] = useState(b.shared ? 'friends' : 'me'), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const take = async e => { const f = e.target.files[0]; if (!f) return; setBusy(true); setErr(''); try { setSrc(await shrink(f)); } catch (x) { setErr(x.message); } setBusy(false); };
+  const save = async () => { setBusy(true); try { await app.act('me.share', { id: b.id, audience: aud, photo: src }); done('Saved to your feed'); } catch (x) { setErr(x.message); setBusy(false); } };
+  return <div className="best" role="dialog" aria-modal="true" aria-label="New personal best"><div className="burst" aria-hidden="true">{Array.from({ length: 22 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div>{src ? <div className="b-in"><h1>Looking strong</h1><Photo src={src} p={{ type: 'best', title: b.exercise, kind: b.kind, amount: b.amount }} /><Audience value={aud} onPick={setAud} app={app} />{err && <p className="err">{err}</p>}<button className="btn go huge" disabled={busy} onClick={save}>{busy ? 'Saving' : 'Save my moment'}</button><button className="link" onClick={() => setSrc('')}>Take another</button></div>
+    : <div className="b-in"><span className="b-ic"><Icon n="cup" /></span><p className="b-k">New personal best</p><h1><span className="num">{amountText(b.kind, b.amount)}</span>{b.exercise}</h1><p className="b-up">{amountText(b.kind, b.amount - b.before)} more than before</p>{bests.length > 1 && <p>Also today: {bests.slice(1).map(q => `${q.exercise} ${amountText(q.kind, q.amount)}`).join(', ')}</p>}<p className="b-s">{b.shared ? `Your ${app.x.friends} connections can see this now.` : 'Only you can see this.'}</p><Pick take={take} busy={busy} />{err && <p className="err">{err}</p>}<button className="link" onClick={() => done('')}>Not now</button></div>}</div>;
+}
+function Moment({ app, reload }) {
+  const [src, setSrc] = useState(''), [title, setTitle] = useState(MOMENTS[0]), [aud, setAud] = useState('friends'), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const take = async e => { const f = e.target.files[0]; if (!f) return; setBusy(true); try { setSrc(await shrink(f)); setErr(''); } catch (x) { setErr(x.message); } setBusy(false); }, save = async () => { setBusy(true); try { await app.act('me.share', { title, audience: aud, photo: src }); app.close(); app.say('Moment shared'); app.load(); reload(); } catch (x) { setErr(x.message); setBusy(false); } };
+  return src ? <><Photo src={src} p={{ type: 'moment', title }} /><div className="picker"><div>{MOMENTS.map(m => <button key={m} aria-pressed={title === m} onClick={() => setTitle(m)}>{m}</button>)}</div></div><Audience value={aud} onPick={setAud} app={app} />{err && <p className="err">{err}</p>}<button className="btn go huge" disabled={busy} onClick={save}>{busy ? 'Sharing' : 'Share'}</button></> : <><p>Take a photo of your gym moment. You choose who sees it.</p><Pick take={take} busy={busy} />{err && <p className="err">{err}</p>}</>;
+}
+function People({ app, reload }) {
+  const [list, setList] = useState(), [q, setQ] = useState(''), load = () => app.act('me.people').then(setList, e => app.say(e.message)); useEffect(() => { load(); }, []);
+  const run = async (id, act, ok) => { if (await app.do('me.connect', { id, do: act }, ok)) { load(); reload(); } };
+  if (!list) return <p className="soft">Loading</p>;
+  const s = q.trim().toLowerCase(), B = m => m.state === 'asks' ? <div className="row"><button className="btn go" onClick={() => run(m.id, 'accept', `You and ${m.name} are connected`)}>Accept</button><button className="btn" onClick={() => run(m.id, 'remove')}>No</button></div> : m.state === 'yes' ? <button className="btn" onClick={() => app.open(m.name, <Confirm text={`${m.name} will no longer see what you share with connections.`} yes="Remove connection" onYes={() => run(m.id, 'remove', 'Connection removed').then(app.close)} />)}>Connected</button> : m.state === 'blocked' ? <button className="btn" onClick={() => run(m.id, 'remove', 'Unblocked')}>Unblock</button> : m.state === 'asked' ? <button className="btn" onClick={() => run(m.id, 'remove', 'Request cancelled')}>Asked</button> : <button className="btn go" onClick={() => run(m.id, 'ask', `${m.name} will get your request`)}>Connect</button>;
+  const order = { asks: 0, none: 1, asked: 2, yes: 3, blocked: 4 }, show = list.filter(m => m.name.toLowerCase().includes(s)).sort((a, b) => order[a.state] - order[b.state]);
+  return <><Search label="Find a member" value={q} onChange={setQ} /><ul className="list">{show.map(m => <li key={m.id} className="item"><Face name={m.name} /><div><b>{m.name}</b>{m.state === 'asks' && <p>Wants to connect</p>}</div>{B(m)}</li>)}</ul>{!show.length && <Empty title="Nobody here yet">Members appear once they join the feed.</Empty>}</>;
+}
+export function Feed({ app }) {
+  const { x, d, open, act, say } = app, [tab, setTab] = useState(app.feedTab || 'friends'), [list, setList] = useState(null), load = () => tab === 'mine' ? setList(null) : act('me.feed', { tab }).then(setList, e => say(e.message));
+  useEffect(() => { if (x.social_on && x.feed_on) { setList(null); load(); } }, [tab, x.social_on]);
+  if (!x.feed_on) return <div className="m-empty"><h1>The feed is off</h1><p>{d.gym.name} has turned it off for now. Your workouts are still saved.</p></div>;
+  if (!x.social_on) return <div className="m-empty"><h1>{x.adult ? 'Train together' : 'Your photos'}</h1>{x.adult ? <><p>Connect with other members of {d.gym.name}. See their personal bests, cheer them on, and share yours.</p><ul><li>Others see only your first name, one initial and what you share</li><li>They never see your phone or fees</li><li>There are likes, but no comments or messages</li><li>You can leave whenever you want</li></ul><button className="btn go huge" onClick={() => app.do('me.social', { on: true, share_bests: true }, 'You are in. Find people to connect with.')}>Join the feed</button><p className="soft">When you join, your connections are told when you hit a personal best. You can turn that off in Me.</p></> : <p>The feed is for members aged 18 and over. Your bests and photos are saved here just for you.</p>}{x.posts.map(p => <Post key={p.id} p={p} app={app} reload={() => {}} />)}</div>;
+  const show = tab === 'mine' ? x.posts : list;
+  return <div className="m-feed"><div className="f-top"><h1>Feed</h1><button className="btn" onClick={() => open('Members', <People app={app} reload={load} />)}><Icon n="people" />Members{x.asks > 0 && <span className="count">{x.asks}</span>}</button><button className="btn go" onClick={() => open('Share a moment', <Moment app={app} reload={load} />)}><Icon n="cam" />Share</button></div>
+    <div className="seg">{[['friends', 'Connections'], ['gym', 'My gym'], ['mine', 'Mine']].map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {!show ? <p className="soft">Loading</p> : show.length ? show.map(p => <Post key={p.id} p={p} app={app} reload={load} />) : <Empty title={{ friends: 'Nothing from your connections yet', gym: 'Nobody has shared with the whole gym yet', mine: 'Nothing saved yet' }[tab]}>{tab === 'friends' ? 'Connect with people you train with.' : 'Log a workout and beat your best, or share a moment.'}</Empty>}</div>;
+}
